@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>吞噬模拟器 - 可爱治愈版</title>
+    <link rel="stylesheet" href="moba.css?v=1.2.0">
     <style>
         * {
             margin: 0;
@@ -521,6 +522,131 @@
         @keyframes chestSpark { from { opacity:.25; transform:scale(.7) rotate(0deg); } to { opacity:1; transform:scale(1.2) rotate(20deg); } }
         .outside-chest-tier { display:inline-block; padding:6px 12px; border-radius:999px; color:#fff; font-weight:900; }
         .outside-chest-hint { margin:12px auto; max-width:420px; line-height:1.7; color:#4f3b78; }
+        #nativePauseButton { display:none; }
+        .native-app body { height:100svh; overflow:hidden; }
+        .native-app #gameContainer { width:100vw; height:100svh; max-height:none; border-radius:0; box-shadow:none; }
+        .native-app #fullscreenButton, .native-app #hallFullscreenButton, .native-app #desktopModeButton { display:none; }
+        .native-app #nativePauseButton { display:block; position:absolute; z-index:270; top:max(10px,env(safe-area-inset-top)); right:max(12px,env(safe-area-inset-right)); min-height:42px; }
+        .native-app #skinTrialExitButton { top:calc(max(10px,env(safe-area-inset-top)) + 52px); right:max(12px,env(safe-area-inset-right)); }
+        .native-app .modal { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+        .native-app .modal-content { max-height:calc(100svh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); padding:20px; -webkit-overflow-scrolling:touch; }
+        .native-app #playerStats { top:max(10px,env(safe-area-inset-top)); left:max(10px,env(safe-area-inset-left)); }
+        .native-app #gameStats { left:max(10px,env(safe-area-inset-left)); }
+        .native-app button, .native-app .btn { touch-action:manipulation; }
+        .native-app input, .native-app textarea, .native-app select { font-size:16px; }
+        #audioSettingsModal { z-index:1400; }
+        .audio-setting-row { display:flex; align-items:center; justify-content:space-between; gap:18px; margin:18px 0; color:#30476c; font-weight:700; }
+        #soundEnabledSetting { width:24px; height:24px; accent-color:#675fd8; }
+        #soundVolumeSetting { width:100%; min-height:44px; accent-color:#675fd8; touch-action:pan-x; }
+        .audio-setting-actions { display:flex; flex-wrap:wrap; gap:12px; margin-top:16px; }
+        #royaleRoot { position:fixed; inset:0; z-index:1200; background:#233c31; overflow:hidden; color:#fff; font-family:Arial,'微软雅黑',sans-serif; touch-action:none; user-select:none; }
+        #royaleRoot .br-map,#royaleRoot .br-models { position:absolute; inset:0; width:100%; height:100%; }
+        #royaleRoot .br-models { pointer-events:none; }
+        #royaleRoot button { border:1px solid #90b6bc; border-radius:12px; background:#173443ed; color:#fff; padding:11px 14px; font-weight:bold; font-size:14px; touch-action:none; min-height:44px; cursor:pointer; }
+        #royaleRoot button:disabled { opacity:.4; }
+        #royaleRoot [hidden] { display:none!important; }
+        .br-hud { position:absolute; top:max(12px,env(safe-area-inset-top)); left:max(12px,env(safe-area-inset-left)); background:#102b38db; padding:12px; border-radius:14px; font-size:13px; line-height:1.65; pointer-events:none; }
+        .br-match-count {display:flex;gap:18px;align-items:center;margin-bottom:3px;}.br-match-count b {font-size:17px;color:#f3e6bb;}.br-match-count span {color:#d2dfe8;}
+        .br-top { position:absolute; right:max(12px,env(safe-area-inset-right)); top:max(12px,env(safe-area-inset-top)); display:flex; gap:8px; }
+        .br-minimap { position:absolute; width:120px; height:120px; top:70px; right:max(12px,env(safe-area-inset-right)); border:2px solid #a1bbc4; border-radius:8px; pointer-events:none; }
+        .br-tip { position:absolute; top:14px; left:50%; transform:translateX(-50%); max-width:42%; padding:8px; border-radius:8px; background:#173542cf; font-size:13px; text-align:center; pointer-events:none; }
+        .br-tip:empty {display:none;}
+        .br-actions { position:absolute; inset:0; pointer-events:none; z-index:10; }
+        .br-actions button { pointer-events:auto; }
+        #royaleRoot .br-actions button { background:rgba(24,35,42,.68); border:1px solid rgba(235,245,250,.52); color:#f3f5f6; box-shadow:0 3px 14px #0004; padding:7px; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:3px; text-shadow:0 1px 3px #000; min-height:0; }
+        #royaleRoot .br-graphics-card {max-width:620px;}
+        .br-quality-options {display:flex;gap:12px;flex-wrap:wrap;margin:18px 0;}
+        #royaleRoot .br-quality-options button {flex:1;min-width:96px;}
+        #royaleRoot .br-quality-options button[aria-pressed="true"] {border-color:#76e1f7;background:#285675;}
+        .br-build-info,.br-performance {color:#b9e7f5;font-size:12px;}
+        .br-actions svg { width:28px; height:28px; flex-shrink:0; filter:drop-shadow(0 2px 2px #0008); }
+        .br-control-label { font-size:11px; line-height:1.2; white-space:nowrap; }
+        .br-control-detail { font-size:10px; color:#e6cb86; white-space:nowrap; }
+        .br-actions kbd { position:absolute; right:5px; top:4px; font:9px Arial; color:#e2e8ee; opacity:.75; }
+        #royaleRoot .br-scope {position:absolute;right:calc(153px + env(safe-area-inset-right));bottom:calc(246px + env(safe-area-inset-bottom));width:58px;height:58px;border-radius:50%;border-color:#a7e1ff}
+        #royaleRoot .br-scope:disabled{opacity:.35}
+        #royaleRoot .br-actions .br-scope{padding:3px;gap:1px}
+        #royaleRoot .br-scope svg{width:22px;height:22px}
+        #royaleRoot .br-scope .br-control-label{font-size:10px;line-height:12px}
+        #royaleRoot .br-scope .br-control-detail{font-size:9px;line-height:10px}
+        #royaleRoot .br-scope kbd{display:none}
+        #royaleRoot .br-scope.br-equipped{background:#638da999;border-color:#fff0a5}
+        .br-scope-overlay{position:absolute;inset:0;pointer-events:none}
+        .br-crate-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0}
+        .br-crate-toolbar{position:sticky;top:-24px;z-index:1;display:flex;align-items:center;gap:10px;justify-content:space-between;background:#183744;padding:12px 0;box-shadow:0 8px 9px #183744}
+        .br-crate-toolbar h2{font-size:19px;flex:1;min-width:0;margin:0!important}
+        .br-crate-toolbar button{flex-shrink:0}
+        #royaleRoot .br-crate-grid button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:7px;min-width:0;padding:13px}
+        .br-crate-grid strong{color:#edf7ff;font-size:14px;line-height:1.4}
+        .br-crate-grid span{color:#c9e2e7;font-size:12px;line-height:1.65}
+        .br-dialog.br-looting{justify-content:flex-end;padding:12px max(12px,env(safe-area-inset-right));background:linear-gradient(90deg,transparent 15%,#07131b20 50%,#07131b70)}
+        .br-looting .br-crate-card{width:min(460px,48vw);max-height:94svh;padding:18px}
+        .br-looting .br-crate-grid{grid-template-columns:1fr}
+        .br-looting .br-crate-toolbar{top:-18px}
+        @media(max-width:600px) and (orientation:portrait){.br-dialog.br-looting{align-items:flex-end;justify-content:center;padding:10px 8px max(10px,env(safe-area-inset-bottom));background:linear-gradient(transparent 15%,#07131b66)}.br-looting .br-crate-card{width:100%;max-height:53svh}}
+        @media(max-width:500px){.br-crate-grid{grid-template-columns:1fr}}
+        .br-sniper-scope::before{content:'';position:absolute;left:50%;top:50%;width:min(80vw,82vh);height:min(80vw,82vh);transform:translate(-50%,-50%);border:5px solid #15202b;border-radius:50%;box-shadow:0 0 0 100vmax #081019e6}
+        .br-scope-overlay i,.br-scope-overlay b{position:absolute;left:50%;top:50%;background:#15202b;transform:translate(-50%,-50%);z-index:1}
+        .br-sniper-scope i{height:1px;width:min(78vw,80vh)}.br-sniper-scope b{height:min(78vw,80vh);width:1px}
+        .br-sniper-scope i,.br-sniper-scope b{box-shadow:0 0 1px 1px #ffffff70}
+        .br-scope-overlay small{position:absolute;left:50%;top:calc(50% + min(26vw,27vh));transform:translateX(-50%);color:#e4f4ff;white-space:nowrap;text-shadow:0 1px 4px #000}
+        .br-red-dot::after,.br-sniper-scope::after{content:'';position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:5px;height:5px;background:#ff3838;border-radius:50%;box-shadow:0 0 0 1px #270808b3,0 0 5px #ff5050b3;z-index:2}
+        .br-red-dot i{width:70px;height:70px;border:2px solid #accde76b;background:transparent;border-radius:50%}.br-red-dot b{display:none}
+        .br-scope-overlay~.br-crosshair{display:none}
+        .br-headshot-number{color:#ff6767!important;text-shadow:0 1px 3px #000,0 0 8px #ff402077}
+        @media(max-height:480px) and (orientation:landscape){#royaleRoot .br-scope{right:calc(120px + env(safe-area-inset-right));bottom:calc(199px + env(safe-area-inset-bottom));width:52px;height:52px}}
+        @media(max-width:600px) and (orientation:portrait){#royaleRoot .br-scope{right:calc(126px + env(safe-area-inset-right));bottom:calc(330px + env(safe-area-inset-bottom));width:54px;height:54px}}
+        #royaleRoot .br-fire { position:absolute; right:calc(28px + env(safe-area-inset-right)); bottom:calc(50px + env(safe-area-inset-bottom)); width:98px; height:98px; border-radius:50%; border:2px solid #f5f5e2b0; background:radial-gradient(circle,#73818a66,#24313a99); }
+        #royaleRoot .br-fire svg { width:43px; height:43px; }.br-fire .br-control-label { font-size:13px; }
+        #royaleRoot .br-heavy { position:absolute; right:calc(148px + env(safe-area-inset-right)); bottom:calc(57px + env(safe-area-inset-bottom)); width:68px; height:68px; border-radius:50%; border-color:#ffc17e; background:#95633488; }
+        #royaleRoot .br-heavy:disabled { color:#b8c0c6; opacity:.55; background:#24313a66; border-color:#94a1ab88; }
+        .br-weapon-dock { position:absolute; left:50%; bottom:calc(16px + env(safe-area-inset-bottom)); transform:translateX(-50%); display:grid; grid-template-columns:130px 54px 48px 82px; gap:5px; padding:5px; border-radius:10px; background:#0b1418a8; border:1px solid #ccd9dd36; pointer-events:auto; }
+        #royaleRoot .br-weapon-dock button { height:58px; border-radius:5px; background:#82949d20; border:1px solid #ffffff25; }
+        #royaleRoot .br-gun-slot { display:grid; grid-template-columns:40px 1fr; text-align:left; }.br-gun-slot svg { grid-row:1/3; width:38px; }.br-gun-slot .br-control-label { align-self:end; }.br-gun-slot .br-control-detail { align-self:start; }
+        #royaleRoot .br-weapon-dock .br-equipped { border-color:#e9cc7b; background:#a58b3d3b; }
+        #royaleRoot .br-bag { position:absolute; left:calc(28px + env(safe-area-inset-left)); bottom:calc(202px + env(safe-area-inset-bottom)); width:58px; height:58px; border-radius:50%; }
+        #royaleRoot .br-pickup { position:absolute; right:calc(153px + env(safe-area-inset-right)); bottom:calc(176px + env(safe-area-inset-bottom)); min-width:118px; max-width:180px; min-height:47px; border-radius:7px; display:grid; grid-template-columns:26px 1fr; text-align:left; background:#222b35c9; }
+        #royaleRoot .br-pickup:disabled { opacity:.3; }.br-pickup .br-control-label { white-space:normal; }
+        #royaleRoot .br-jump { position:absolute; left:50%; top:60%; transform:translate(-50%,-50%); width:106px; height:106px; border-radius:50%; background:#2e5b73b8; border:2px solid #e3edf3; }.br-jump svg { width:45px; height:45px; }
+        .br-stick,.br-aim { position:absolute; border-radius:50%; background:radial-gradient(circle,#b4c7d51c,#12212d50); border:2px solid #e5f1f566; touch-action:none; width:124px; height:124px; z-index:11; }
+        .br-stick { left:calc(40px + env(safe-area-inset-left)); bottom:calc(38px + env(safe-area-inset-bottom)); }
+        .br-aim { right:calc(29px + env(safe-area-inset-right)); bottom:calc(187px + env(safe-area-inset-bottom)); width:90px; height:90px; }
+        .br-stick i,.br-aim i { position:absolute; inset:31%; border-radius:50%; background:#cbdbe785; border:1px solid #e6f1ff88; display:flex; justify-content:center; align-items:center; font-style:normal; font-size:23px; color:#fff; }
+        .br-stick>span,.br-aim>span { position:absolute; top:100%; left:50%; transform:translateX(-50%); padding-top:5px; font-size:10px; color:#ffffffa8; white-space:nowrap; }
+        .br-vitals { position:absolute; bottom:calc(94px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); width:280px; pointer-events:none; z-index:9; font-size:10px; text-shadow:0 1px 3px #000; }
+        .br-vitals-label { display:flex; justify-content:space-between; margin-bottom:4px; color:#edf1f3; }.br-health-track { height:7px; background:#151e25bd; border:1px solid #e0e7e94d; border-radius:3px; overflow:hidden; }.br-health-track i { display:block; height:100%; background:linear-gradient(90deg,#c5ddb0,#f1f0c6); }.br-armor-track { margin-top:3px; height:3px; background:#1f2d38; }.br-armor-track i { display:block;height:100%;background:#9ac6e9; }
+        .br-oxygen {position:absolute;bottom:calc(100% + 6px);left:0;right:0;padding:5px 8px;border-radius:6px;background:#112d40df;color:#c7f5ff;font-size:11px;font-weight:700}.br-oxygen-track{margin-top:3px;height:4px;border-radius:3px;background:#203b4a;overflow:hidden}.br-oxygen-track i{display:block;height:100%;background:#69d8fc}.br-oxygen-low{color:#ffb495}.br-oxygen-low .br-oxygen-track i{background:#ff885e}
+        .br-dialog { position:absolute; inset:0; z-index:30; background:#07131bd9; display:flex; align-items:center; justify-content:center; padding:16px env(safe-area-inset-right) 16px env(safe-area-inset-left); }
+        .br-feedback { position:absolute; inset:0; pointer-events:none; z-index:5; overflow:hidden; }
+        .br-damage-number { position:absolute; transform:translate(-50%,-50%); font-size:24px; font-weight:900; color:#fff29b; text-shadow:0 2px 3px #000; }
+        .br-hit-mark { position:absolute; transform:translate(-50%,-50%); font-size:32px; color:#fff5ad; text-shadow:0 1px 4px #000; text-align:center; }
+        .br-hit-mark small,.br-teaching-arrow small { display:block; font-size:12px; white-space:nowrap; }
+        .br-crosshair { position:absolute; left:50%; top:50%; width:24px; height:24px; transform:translate(-50%,-50%); filter:drop-shadow(0 1px 2px #000); }
+        .br-crosshair i { position:absolute; background:#ffffffde; border-radius:2px; }.br-crosshair i:nth-child(1) {width:7px;height:2px;left:0;top:calc(50% - 1px);}.br-crosshair i:nth-child(2) {width:7px;height:2px;right:0;top:calc(50% - 1px);}.br-crosshair i:nth-child(3) {width:2px;height:7px;left:calc(50% - 1px);top:0;}.br-crosshair i:nth-child(4) {width:2px;height:7px;left:calc(50% - 1px);bottom:0;}
+        #royaleRoot .br-view-toggle {width:56px;padding:4px;font-size:10px;}
+        .br-first-person .br-coach { left:max(12px,env(safe-area-inset-left)); top:100px; transform:none; width:220px; max-height:130px; overflow:auto; font-size:11px; }
+        .br-damage-reason { position:absolute; left:50%; top:42px; transform:translateX(-50%); background:#491e23ec; border:1px solid #ff978d; color:#fff; padding:8px 12px; border-radius:10px; font-size:13px; text-align:center; max-width:65%; }
+        .br-hit-direction { position:absolute; font-size:34px; text-shadow:0 2px 3px #000; }
+        #royaleRoot.br-under-fire .br-feedback { box-shadow:inset 0 0 65px 16px #e54646bd; }
+        #royaleRoot.br-outside-zone .br-feedback { box-shadow:inset 0 0 60px 14px #407eed80; }
+        .br-elimination-feed { position:absolute; right:12px; top:200px; font-size:11px; line-height:1.6; background:#152b368c; padding:6px;border-radius:5px; }
+        .br-coach { position:absolute; left:50%; top:82px; transform:translateX(-50%); width:min(360px,48vw); z-index:20; padding:12px; background:#142d43f5; border:2px solid #ffe077; border-radius:12px; color:#fff; font-size:13px; }
+        .br-coach p { margin:7px 0;line-height:1.55; }.br-tutorial-target { outline:3px solid #ffe077; box-shadow:0 0 18px #ffe077b0; }
+        .br-teaching-arrow { position:absolute; transform:translate(-50%,-100%); font-size:34px; color:#ffe077; text-align:center; text-shadow:0 2px 4px #000; }
+        .br-card { background:#183744; border:1px solid #87b5c4; border-radius:20px; padding:24px; width:min(780px,92vw); max-height:90svh; overflow:auto; }
+        .br-card h2 { color:#b9ebff; margin-bottom:14px; }.br-card p { margin:12px 0; font-size:14px; line-height:1.6; }
+        .br-heroes { display:grid; grid-template-columns:repeat(auto-fill,minmax(100px,1fr)); gap:8px; margin:16px 0; }.br-heroes button { display:flex; flex-direction:column; align-items:center; gap:7px; }.br-heroes svg { width:40px; height:40px; }.br-heroes span { font-size:13px; }
+        @media(max-height:480px) and (orientation:landscape) { .br-hud { font-size:10px; padding:7px; }.br-minimap { width:82px;height:82px;top:57px; }.br-elimination-feed { top:145px;font-size:10px; }.br-stick { width:104px;height:104px;left:calc(28px + env(safe-area-inset-left));bottom:calc(24px + env(safe-area-inset-bottom)); }.br-aim { width:76px;height:76px;bottom:calc(164px + env(safe-area-inset-bottom)); }#royaleRoot .br-fire { width:86px;height:86px;bottom:calc(35px + env(safe-area-inset-bottom)); }#royaleRoot .br-heavy { width:60px;height:60px;right:calc(132px + env(safe-area-inset-right));bottom:calc(43px + env(safe-area-inset-bottom)); }#royaleRoot .br-bag { width:48px;height:48px;bottom:calc(148px + env(safe-area-inset-bottom)); }#royaleRoot .br-pickup { right:calc(122px + env(safe-area-inset-right));bottom:calc(134px + env(safe-area-inset-bottom));max-width:145px;min-width:100px; }.br-weapon-dock { grid-template-columns:110px 48px 42px 74px;bottom:calc(10px + env(safe-area-inset-bottom)); }#royaleRoot .br-weapon-dock button { height:48px; }.br-weapon-dock svg {width:23px;height:23px;}.br-vitals {width:235px;bottom:calc(78px + env(safe-area-inset-bottom));}.br-coach {top:66px;padding:9px;width:min(330px,43vw);font-size:12px;} }
+        @media(orientation:portrait) and (max-width:600px) { .br-hud {font-size:10px;padding:7px;max-width:46vw;}.br-minimap {width:88px;height:88px;top:66px;}.br-stick {left:20px;bottom:calc(125px + env(safe-area-inset-bottom));width:108px;height:108px;}.br-aim {right:22px;bottom:calc(315px + env(safe-area-inset-bottom));width:80px;height:80px;}#royaleRoot .br-fire {right:22px;bottom:calc(135px + env(safe-area-inset-bottom));width:90px;height:90px;}#royaleRoot .br-heavy {right:132px;bottom:calc(150px + env(safe-area-inset-bottom));width:62px;height:62px;}#royaleRoot .br-bag {left:22px;bottom:calc(245px + env(safe-area-inset-bottom));width:50px;height:50px;}#royaleRoot .br-pickup {right:22px;bottom:calc(245px + env(safe-area-inset-bottom));min-width:135px;}.br-weapon-dock {grid-template-columns:112px 50px 44px 76px;}.br-vitals {width:250px;bottom:calc(94px + env(safe-area-inset-bottom));}.br-coach {top:180px;width:88vw;}.br-tip {top:158px;max-width:88%;}.br-elimination-feed {top:160px;} }
+        #royaleRoot .br-mobility { position:absolute;left:210px;bottom:24px;z-index:12;display:flex;flex-direction:column;gap:7px; }
+        #royaleRoot .br-mobility[hidden] {display:none;}
+        #royaleRoot .br-mobility button {position:relative;min-width:52px;width:52px;height:49px;padding:3px;border-radius:12px;background:#243b45c9;border:1px solid #c9dedb88;color:white;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10px;}
+        #royaleRoot .br-mobility svg {width:19px;height:19px;}
+        #royaleRoot .br-mobility kbd {position:absolute;top:2px;right:3px;font-size:8px;}
+        #royaleRoot .br-mobility small {font-size:8px;}
+        @media(max-height:480px) and (orientation:landscape) {#royaleRoot .br-mobility {left:155px;bottom:18px;}#royaleRoot .br-mobility button {width:45px;min-width:45px;height:42px;}}
+        @media(orientation:portrait) and (max-width:600px) {#royaleRoot .br-mobility {left:155px;bottom:245px;}}
+        @media(pointer:coarse) { .br-actions kbd,.br-mobility kbd {display:none;} }
     </style>
 </head>
 <body>
@@ -530,7 +656,16 @@
         <button id="tutorialExitButton" class="btn" type="button">跳过新手实战</button>
         <div id="mobileJoystick" aria-label="移动摇杆"><div id="joystickStick"></div></div>
         <button id="fullscreenButton" class="btn" type="button">⛶ 全屏</button>
-        <button id="soundToggleButton" class="btn" type="button" aria-pressed="true">🔊 音效</button>
+        <button id="soundToggleButton" class="btn" type="button" aria-haspopup="dialog">⚙️ 设置</button>
+        <button id="nativePauseButton" class="btn" type="button">⏸ 暂停</button>
+        <div id="nativePauseModal" class="modal hidden">
+            <div class="modal-content">
+                <div class="modal-title">⏸ 游戏已暂停</div>
+                <div class="tip" id="nativePauseSaveStatus"></div>
+                <button id="nativeResumeButton" class="btn btn-success" type="button">继续游戏</button>
+                <button id="nativeHallButton" class="btn" type="button">返回大厅</button>
+            </div>
+        </div>
     </div>
 
     <!-- 大厅 -->
@@ -540,10 +675,11 @@
             <div class="lobby-status"><div class="lobby-pill" id="accountName"></div><div class="lobby-pill" id="accountLevel"></div></div>
             <div class="lobby-status"><div class="lobby-pill" id="hallRank"></div><div class="lobby-pill" id="hallCoins"></div></div>
             <div class="mode-grid">
+                <button class="mode-card" id="royaleModeButton" type="button"><strong>🪂 荒野大逃生 · 百人 3D 试验版</strong>你和 99 名 AI 同机跳伞；250 生命、分散落点、3D 开放地图、搜枪、近战与缩圈。</button>
                 <button class="mode-card" id="rankedModeButton" type="button"><strong>⚔️ 排位模式</strong>排位爬塔会自动存档，关闭游戏后可继续挑战；青铜、白银、黄金、铂金、钻石、星耀，最终晋升王者。</button>
                 <button class="mode-card" id="evolutionModeButton" type="button"><strong>✨ 进化试炼</strong>只开放拥有进化路线的基础英雄；挑战 50 层，升到 Lv.25 后觉醒为传说形态。</button>
                 <button class="mode-card" id="towerModeButton" type="button"><strong>🗼 爬塔模式</strong>清空当前层敌人，逐层挑战；每 5 层出现 Boss，获胜可得额外经验和满血奖励。</button>
-                <button class="mode-card" id="teamModeButton" type="button"><strong>👥 5v5 团队模式</strong>带领 4 名 AI 队友，对抗 5 名敌方英雄；抢占我方、中央、敌方三座据点即可获胜，阵亡 3 秒后复活。</button>
+                <button class="mode-card" id="teamModeButton" type="button"><strong>🏰 5v5 · 万兽峡谷</strong>三路兵线、推塔破基地；每位英雄一个被动与三个主动技能，局内升级、买装备，支持语音播报。</button>
             </div>
             <div class="tip" id="hallHeroes"></div>
             <div class="mode-grid" style="margin-top:12px; grid-template-columns:repeat(3,1fr);"><button class="mode-card" type="button" onclick="openAccountPanel('hero')"><strong>🦸 英雄</strong>图鉴与解锁</button><button class="mode-card" type="button" onclick="openAccountPanel('bag')"><strong>🎒 背包</strong>货币与道具</button><button class="mode-card" type="button" onclick="openAccountPanel('shop')"><strong>🛒 商城</strong>金币购买</button></div>
@@ -558,7 +694,7 @@
             <div class="sign-card"><button id="mailButton" class="btn mail-button" type="button" onclick="openAccountPanel('mail')">✉️ 邮件<span id="mailBadge" class="mail-badge" hidden>0</span></button><div id="accountPanel" style="font-size:12px;color:#555;flex:1;">系统邮件与好友邮件入口</div></div>
             <button class="btn" id="replayTutorialButton" type="button">🎓 重看新手教程</button>
             <button class="btn" id="hallFullscreenButton" type="button">⛶ 大厅全屏</button>
-            <button class="btn" id="hallSoundToggleButton" type="button" aria-pressed="true">🔊 音效：开</button>
+            <button class="btn" id="hallSoundToggleButton" type="button" aria-haspopup="dialog">⚙️ 游戏设置</button>
             <div class="sign-card"><div><strong>🎮 游玩方式</strong><br><small id="deviceModeText">当前：电脑键盘</small></div><div class="device-choice"><button class="btn" id="desktopModeButton" type="button">🖥️ 电脑键鼠</button><button class="btn" id="mobileModeButton" type="button">📱 手机摇杆</button></div></div>
             <div class="sign-card" id="signInCard"><div><strong>📅 新手七日签到</strong><br><small id="signProgress">今天是新手签到第 1 天（进度 0/7）</small><br><small>第 2 天送小狐狸，第 7 天送火凤凰；奖励通过邮件手动领取。</small></div><button class="btn btn-success" id="signButton" type="button">签到第 1 天</button></div>
             <div class="sign-card" id="hundredSignCard" hidden><div><strong>🎉 百天签到</strong><br><small id="hundredSignProgress">新手七日签到完成后开启</small><br><small>普通天数送 150 金币；第 2、7、10、18、25、50、75、100 天有特别奖励。</small></div><button class="btn btn-success" id="hundredSignButton" type="button">百天签到</button></div>
@@ -603,16 +739,14 @@
         <div class="modal-content game-over-container" style="max-width:650px">
             <div class="modal-title">👥 5V5 已更新</div>
             <div class="rank-info" style="text-align:left;line-height:1.75">
-                <strong>🏳️ 三据点争夺</strong><br>
-                A、B、C 三座据点都可反复抢回。单队站住据点时每秒增加 5% 侵略值；双方同时在场时进度暂停。率先占领全部据点即可获胜。<br><br>
-                <strong>🎏 战场彩蛋：神秘战旗</strong><br>
-                每隔一段时间会出现神秘战旗。单队守住 2 秒即可随机获得战意爆发、守护护盾或全队技能充能；不会生成经验点或宝箱。<br><br>
-                <strong>💤 阵亡与复活</strong><br>
-                阵亡后 3 秒在己方出生点复活，并获得 1.5 秒无敌。击败英雄不会获得经验或回血。<br><br>
-                <strong>😇😈 一分钟战局加持</strong><br>
-                侵略值领先方获得天使之力：技能冷却 -20%、侵略值 +5%；落后方获得魔王之力：攻击、防御 +5%。局势反转时，两种力量会交换阵营。<br><br>
-                <strong>⚔️ 三分钟加时决战</strong><br>
-                3 分钟未分胜负时，A、C 点消失，B 点重置为决胜点；占领变为每秒 10%，复活变为 5 秒，所有英雄攻击和移动会逐渐提高。
+                <strong>🏰 万兽峡谷 · 三路推塔</strong><br>
+                原三据点、天使/魔王加持和加时占点规则已取消。跟随小兵推掉一路的两座防御塔，再摧毁敌方基地获胜。<br><br>
+                <strong>🦁 一个被动 + 三个主动</strong><br>
+                每位动物依据自身特点设计技能。开局自行选择一技能或二技能，每级获得1技能点，4级可学习大招。电脑1/2/3加点、Q/E/R施法；手机点“+”加点、点击右侧技能按钮施法。<br><br>
+                <strong>🪙 局内成长</strong><br>
+                小兵、击败英雄和拆塔提供经验与金币，可购买本局装备。阵亡后在泉水复活，不以击杀数判胜负。<br><br>
+                <strong>🔊 文字与语音播报</strong><br>
+                支持出兵、击败、连杀、团灭、拆塔、胜败提示；进入后可查看完整规则并开关语音。
             </div>
             <label style="display:flex;align-items:center;justify-content:center;gap:8px;margin:18px 0 12px;cursor:pointer"><input id="teamUpdateSkipCheckbox" type="checkbox"> 下次不再提醒</label>
             <button id="teamUpdateConfirmButton" class="btn btn-success" type="button">我知道了</button>
@@ -718,6 +852,18 @@
     </div>
     <button id="skinTrialExitButton" class="btn" type="button" hidden>🏠 返回大厅</button>
 
-    <script src="game.js?v=3.7.12"></script>
+    <div id="audioSettingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="audioSettingsTitle">
+        <div class="modal-content">
+            <div class="modal-title" id="audioSettingsTitle">⚙️ 游戏设置</div>
+            <label class="audio-setting-row" for="soundEnabledSetting">开启音效<input id="soundEnabledSetting" type="checkbox" checked></label>
+            <div class="audio-setting-row"><label for="soundVolumeSetting">音效音量</label><output id="soundVolumeValue" for="soundVolumeSetting">80%</output></div>
+            <input id="soundVolumeSetting" type="range" min="0" max="100" step="1" value="80" aria-label="音效音量">
+            <div class="tip">拖动滑块调整音量，设置会自动保存。0% 为静音。游戏中打开设置会暂停战斗。</div>
+            <div class="audio-setting-actions"><button id="soundPreviewButton" class="btn" type="button">🔊 试听音效</button><button id="audioSettingsClose" class="btn btn-success" type="button">完成</button></div>
+        </div>
+    </div>
+    <script src="royale.js?v=0.13.6"></script>
+    <script src="moba.js?v=1.2.0"></script>
+    <script src="game.js?v=3.10.1"></script>
 </body>
 </html>

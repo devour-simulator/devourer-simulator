@@ -290,6 +290,15 @@ function embeddedStaticResponse(url) {
         const html = typeof __STATIC_INDEX_HTML__ === 'string' ? __STATIC_INDEX_HTML__ : null;
         return html === null ? null : new Response(html, { headers:{ ...headers, 'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-cache' } });
     }
+    if (url.pathname === '/royale.js') {
+        const script = typeof __STATIC_ROYALE_JS__ === 'string' ? __STATIC_ROYALE_JS__ : null;
+        return script === null ? null : new Response(script, { headers:{ ...headers, 'Content-Type':'text/javascript; charset=utf-8', 'Cache-Control':'no-cache' } });
+    }
+    if (url.pathname === '/moba.js' || url.pathname === '/moba.css') {
+        const css=url.pathname.endsWith('.css');
+        const asset=css ? (typeof __STATIC_MOBA_CSS__==='string' ? __STATIC_MOBA_CSS__ : null) : (typeof __STATIC_MOBA_JS__==='string' ? __STATIC_MOBA_JS__ : null);
+        return asset===null ? null : new Response(asset,{headers:{...headers,'Content-Type':css?'text/css; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-cache'}});
+    }
     if (url.pathname === '/game.js') {
         const script = typeof __STATIC_GAME_JS__ === 'string' ? __STATIC_GAME_JS__ : null;
         return script === null ? null : new Response(script, { headers:{ ...headers, 'Content-Type':'text/javascript; charset=utf-8', 'Cache-Control':'public, max-age=31536000, immutable' } });

@@ -1,0 +1,11 @@
+node_modules/
+test-artifacts/
+mobile-dist/
+.DS_Store
+ios/App/App/public/
+ios/App/App/capacitor.config.json
+ios/App/App/config.xml
+ios/App/DerivedData/
+ios/**/xcuserdata/
+*.ipa
+*.xcarchive/

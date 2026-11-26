@@ -741,17 +741,31 @@ let gameState = {
     }
 };
 
-let controlMode = localStorage.getItem('controlMode') || 'desktop';
+const isNativeApp = !!window.DevourNative?.isNative;
+let controlMode = isNativeApp ? 'mobile' : (localStorage.getItem('controlMode') || 'desktop');
+let nativeAppPaused = false;
 const mobileInput = { x: 0, y: 0, active: false };
 
 // ============ 轻量音效系统 ============
 // 使用浏览器实时合成短音效，不加载外部音频文件，手机端也可以快速开始游戏。
 const gameAudio = {
     enabled: localStorage.getItem('soundEnabled') !== '0',
+    volume: (() => {
+        const saved = localStorage.getItem('soundVolume');
+        const value = saved === null ? 80 : Number(saved);
+        return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 80;
+    })(),
     context: null,
     master: null,
     lastPlayed: Object.create(null)
 };
+let audioSettingsOpen = false;
+
+function applyAudioVolume() {
+    if (!gameAudio.master) return;
+    const gain = gameAudio.enabled ? gameAudio.volume / 100 * 2.5 : 0;
+    gameAudio.master.gain.setTargetAtTime(gain, gameAudio.context.currentTime, .015);
+}
 
 function ensureAudioContext() {
     if (!gameAudio.enabled) return null;
@@ -760,8 +774,16 @@ function ensureAudioContext() {
     if (!gameAudio.context) {
         gameAudio.context = new AudioContextClass();
         gameAudio.master = gameAudio.context.createGain();
-        gameAudio.master.gain.value = .42;
-        gameAudio.master.connect(gameAudio.context.destination);
+        gameAudio.master.gain.value = gameAudio.enabled ? gameAudio.volume / 100 * 2.5 : 0;
+        // 多个拾取/战斗声音叠加时压低峰值，避免调高音量后突然爆音。
+        const limiter = gameAudio.context.createDynamicsCompressor();
+        limiter.threshold.value = -10;
+        limiter.knee.value = 12;
+        limiter.ratio.value = 8;
+        limiter.attack.value = .003;
+        limiter.release.value = .18;
+        gameAudio.master.connect(limiter);
+        limiter.connect(gameAudio.context.destination);
     }
     if (gameAudio.context.state === 'suspended') gameAudio.context.resume().catch(() => {});
     return gameAudio.context;
@@ -784,8 +806,56 @@ function soundTone(context, frequency, offset, duration, type = 'sine', volume =
     oscillator.stop(end + .025);
 }
 
+// 枪声独立于普通攻击音：缓存合成波形，连射时不逐发生成噪声或加载资源。
+function playRoyaleGunshot(details = {}) {
+    if (!gameAudio.enabled || gameAudio.volume <= 0) return;
+    const context = ensureAudioContext();
+    if (!context) return;
+    const remote = !!details.remote, now = context.currentTime;
+    if (remote && now - (gameAudio.lastRemoteGunshot ?? -1) < .065) return;
+    if (remote) gameAudio.lastRemoteGunshot = now;
+    const kind = details.kind || 'rifle', sniper = kind === 'sniper';
+    gameAudio.gunBuffers ||= new Map();
+    let buffer = gameAudio.gunBuffers.get(kind);
+    if (!buffer) {
+        const duration = sniper ? 1.05 : kind === 'shotgun' ? .52 : .3;
+        buffer = context.createBuffer(1, Math.ceil(context.sampleRate * duration), context.sampleRate);
+        const samples = buffer.getChannelData(0);
+        let low = 0, seed = 17831;
+        const noise = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2147483648 - 1; };
+        for (let i = 0; i < samples.length; i++) {
+            const t = i / context.sampleRate, n = noise(); low += (n - low) * .085;
+            const attack = Math.min(1, t / .0015), bodyDecay = sniper ? 12 : kind === 'shotgun' ? 19 : 40;
+            const bass = Math.sin(2 * Math.PI * ((sniper ? 78 : 125) * t + (sniper ? 1.4 : .7) * (1 - Math.exp(-t * 55))));
+            let value = attack * (n * .48 * Math.exp(-t * (sniper ? 65 : 105)) + low * 1.8 * Math.exp(-t * bodyDecay) + bass * .42 * Math.exp(-t * bodyDecay));
+            // 衰减回响和独立的机械拉栓声，比单纯加大音量更有重量。
+            if (sniper) {
+                for (const [delay, strength] of [[.075,.18],[.15,.1],[.245,.055]]) if (t > delay) value += low * strength * Math.exp(-(t - delay) * 15);
+                for (const [delay, strength] of [[.34,.23],[.49,.19]]) if (t > delay) value += (n * .7 + Math.sin(t * 18000) * .3) * strength * Math.exp(-(t - delay) * 95);
+            }
+            samples[i] = Math.tanh(value * 1.8) * .88;
+        }
+        gameAudio.gunBuffers.set(kind, buffer);
+    }
+    const source = context.createBufferSource(), gain = context.createGain();
+    source.buffer = buffer; source.playbackRate.value = (details.weapon === 'awm' ? .88 : kind === 'smg' ? 1.15 : 1) * (.98 + Math.random() * .04);
+    const attenuation = remote ? .32 * Math.pow(Math.max(0, 1 - (details.distance || 0) / 1300), 1.5) : 1;
+    gain.gain.value = (sniper ? .58 : kind === 'shotgun' ? .4 : kind === 'smg' ? .23 : .3) * attenuation;
+    const filter = context.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = remote ? Math.max(650, 6500 - (details.distance || 0) * 4) : 11000;
+    source.connect(filter); filter.connect(gain);
+    const pan = context.createStereoPanner?.();
+    if (pan) { pan.pan.value = remote ? Math.max(-1, Math.min(1, details.pan || 0)) : 0; gain.connect(pan); pan.connect(gameAudio.master); }
+    else gain.connect(gameAudio.master);
+    gameAudio.gunVoices ||= [];
+    if (gameAudio.gunVoices.length >= 16) gameAudio.gunVoices.shift().stop();
+    gameAudio.gunVoices.push(source);
+    source.onended = () => { gameAudio.gunVoices = gameAudio.gunVoices.filter(s => s !== source); source.disconnect(); filter.disconnect(); gain.disconnect(); pan?.disconnect(); };
+    source.start();
+}
+
 function playGameSound(name, details = {}) {
-    if (!gameAudio.enabled) return;
+    if (!gameAudio.enabled || gameAudio.volume <= 0) return;
+    if (name === 'gunshot') { playRoyaleGunshot(details); return; }
     const now = performance.now();
     const throttle = { click:35, pickup:55, attack:55, hurt:80, defeat:90, skill:120 }[name] || 0;
     if (now - (gameAudio.lastPlayed[name] || 0) < throttle) return;
@@ -814,20 +884,45 @@ function updateSoundButtons() {
     const gameButton = document.getElementById('soundToggleButton');
     const hallButton = document.getElementById('hallSoundToggleButton');
     if (gameButton) {
-        gameButton.textContent = gameAudio.enabled ? '🔊 音效' : '🔇 静音';
-        gameButton.setAttribute('aria-pressed', String(gameAudio.enabled));
+        gameButton.textContent = '⚙️ 设置';
     }
     if (hallButton) {
-        hallButton.textContent = gameAudio.enabled ? '🔊 音效：开' : '🔇 音效：关';
-        hallButton.setAttribute('aria-pressed', String(gameAudio.enabled));
+        hallButton.textContent = '⚙️ 游戏设置';
     }
+    document.getElementById('soundEnabledSetting').checked = gameAudio.enabled;
+    document.getElementById('soundVolumeSetting').value = String(gameAudio.volume);
+    document.getElementById('soundVolumeValue').textContent = `${gameAudio.volume}%`;
+    document.getElementById('soundPreviewButton').disabled = !gameAudio.enabled || gameAudio.volume <= 0;
 }
 
 function toggleGameSound() {
     gameAudio.enabled = !gameAudio.enabled;
     localStorage.setItem('soundEnabled', gameAudio.enabled ? '1' : '0');
+    applyAudioVolume();
     updateSoundButtons();
     if (gameAudio.enabled) playGameSound('click');
+}
+
+function setGameVolume(value) {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return;
+    gameAudio.volume = Math.round(Math.max(0, Math.min(100, parsed)));
+    localStorage.setItem('soundVolume', String(gameAudio.volume));
+    applyAudioVolume();
+    updateSoundButtons();
+}
+
+function openAudioSettings() {
+    audioSettingsOpen = true;
+    resetJoystick();
+    Object.keys(keys).forEach(key => { keys[key] = false; });
+    updateSoundButtons();
+    document.getElementById('audioSettingsModal').classList.remove('hidden');
+}
+function closeAudioSettings() {
+    audioSettingsOpen = false;
+    lastFrameTime = null;
+    document.getElementById('audioSettingsModal').classList.add('hidden');
 }
 
 const RANKED_RUN_SAVE_KEY = 'rankedTowerRun';
@@ -968,6 +1063,7 @@ function updateControlLayout() {
 }
 
 async function toggleFullscreen() {
+    if (isNativeApp) return;
     const container = document.getElementById('gameContainer');
     try {
         if (document.fullscreenElement || document.webkitFullscreenElement) await (document.exitFullscreen?.() || document.webkitExitFullscreen?.());
@@ -975,14 +1071,16 @@ async function toggleFullscreen() {
     } catch (_) { window.alert('当前浏览器不支持全屏，请使用浏览器的全屏按钮。'); }
 }
 function enterGameFullscreen() {
+    if (isNativeApp) return;
     const container = document.getElementById('gameContainer');
     if (!document.fullscreenElement && !document.webkitFullscreenElement) container.requestFullscreen?.().catch?.(() => {});
 }
 function exitGameFullscreen() {
+    if (isNativeApp) return;
     if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen?.() || document.webkitExitFullscreen?.()).catch?.(() => {});
 }
 function setControlMode(mode) {
-    controlMode = mode === 'mobile' ? 'mobile' : 'desktop';
+    controlMode = isNativeApp || mode === 'mobile' ? 'mobile' : 'desktop';
     localStorage.setItem('controlMode', controlMode);
     mobileInput.x = 0; mobileInput.y = 0; mobileInput.active = false;
     const stick = document.getElementById('joystickStick');
@@ -1035,7 +1133,7 @@ function clearDynamic3DMeshes() {
 
 async function init3DRenderer() {
     try {
-        const THREE = await import('https://cdn.jsdelivr.net/npm/three@0.174.0/build/three.module.js');
+        const THREE = window.DevourNative?.Three || await import('https://cdn.jsdelivr.net/npm/three@0.174.0/build/three.module.js');
         Three = THREE;
         const container = document.getElementById('gameContainer');
         threeRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
@@ -3577,7 +3675,7 @@ function init() {
     grantEligiblePolarRewards();
     gameState.screen = 'hall';
     if (!localStorage.getItem('tutorialComplete')) {
-        const useMobile = window.confirm('新手教程：你使用手机玩吗？\n确定：手机摇杆\n取消：电脑键盘');
+        const useMobile = isNativeApp || window.confirm('新手教程：你使用手机玩吗？\n确定：手机摇杆\n取消：电脑键盘');
         setControlMode(useMobile ? 'mobile' : 'desktop');
         startTutorialBattle();
         return;
@@ -4041,6 +4139,7 @@ async function cloudApi(path, options = {}) {
     const headers = { ...(requestOptions.body ? { 'Content-Type':'application/json' } : {}), ...(requestOptions.headers || {}) };
     if (cloudToken()) headers.Authorization = `Bearer ${cloudToken()}`;
     try {
+        if (isNativeApp) return await window.DevourNative.request(`${CLOUD_API_ORIGIN}${path}`, { ...requestOptions, headers });
         if (CLOUD_API_ORIGIN && (cloudBridgeIsOpen() || allowPopup)) {
             const bridged = await cloudApiViaBridge(path, { ...requestOptions, headers }, allowPopup);
             if (bridged) return bridged;
@@ -4067,7 +4166,7 @@ function cloudSetBusy(busy) {
 function cloudInput(id) { return document.getElementById(id)?.value || ''; }
 function cloudAccountMarkup() {
     const username = cloudEscapeHtml(cloudUsername());
-    const bridgeTip = CLOUD_API_ORIGIN ? '<div class="tip">首次在正式网站使用云账号时，会短暂打开“云存档连接”小窗口。它用于绕过浏览器的跨网站拦截，请允许弹出并在游戏期间保持打开。</div>' : '';
+    const bridgeTip = CLOUD_API_ORIGIN && !isNativeApp ? '<div class="tip">首次在正式网站使用云账号时，会短暂打开“云存档连接”小窗口。它用于绕过浏览器的跨网站拦截，请允许弹出并在游戏期间保持打开。</div>' : '';
     if (cloudToken() && username) {
         const lastSync = cloudDateLabel(localStorage.getItem('cloudAccountLastSync'));
         const paused = localStorage.getItem('cloudAccountAutoSavePaused') === '1';
@@ -4190,9 +4289,16 @@ window.cloudRestoreSave = cloudRestoreSave;
 window.cloudLogout = cloudLogout;
 window.cloudRecoverPassword = cloudRecoverPassword;
 // 存档备份保存在玩家电脑中；它与 GitHub 账号、网站地址无关，可用于换设备恢复记录。
-function exportGameSave() {
+async function exportGameSave() {
+    saveRankedRun();
     const data = collectGameSaveData();
     const backup = { game:'吞噬模拟器', version:1, exportedAt:new Date().toISOString(), data };
+    if (isNativeApp) {
+        try {
+            await window.DevourNative.exportSave(JSON.stringify(backup, null, 2), `吞噬模拟器存档_${new Date().toISOString().slice(0, 10)}.json`);
+        } catch (_) { window.alert('存档分享未完成，请再试一次，并选择“存储到文件”。'); }
+        return;
+    }
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type:'application/json' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
@@ -5240,10 +5346,7 @@ function confirmPurchase(key) {
 }
 
 function chooseMode(mode, acknowledgedTeamNotice = false) {
-    if (mode === 'team' && !acknowledgedTeamNotice && localStorage.getItem('hideTeamModeUpdateNotice') !== '1') {
-        document.getElementById('teamUpdateModal').classList.remove('hidden');
-        return;
-    }
+    if (mode === 'team') return openMobaMode();
     if (['ranked','tower','evolution'].includes(mode) && getSavedRankedRun(mode)) {
         pendingSaveMode = mode;
         document.getElementById('saveChoiceModal').classList.remove('hidden');
@@ -6184,7 +6287,51 @@ function showLevelUpSkills() {
 
 // ============ 输入处理 ============
 const keys = {};
+
+function openMobaMode() {
+    if (!window.DevourMoba) return window.alert('5v5 资源未载入，请刷新页面重试。');
+    gameState.screen = 'moba'; gameState.mode = 'team';
+    document.getElementById('hallModal').classList.add('hidden');
+    document.getElementById('teamUpdateModal').classList.add('hidden');
+    window.DevourMoba.open({
+        heroes: () => Object.entries(ANIMALS).filter(([,hero]) => isHeroReleased(hero)).map(([key,h]) => ({key,name:h.name,icon:heroIconMarkup(key,h),owned:!!h.unlocked})),
+        ready: () => render3DReady, three: () => Three,
+        createModel: (type,player) => { const entity=new Character(type); if (!player) entity.skin=(HERO_SKINS[type]||[])[0]; return build3DMesh(entity,'enemy'); },
+        sound:playGameSound, volume:() => gameAudio.enabled ? gameAudio.volume/100 : 0,
+        start:type => { gameState.player=new Character(type); gameState.stats.killCount=0; },
+        settings:openAudioSettings, settingsOpen:() => audioSettingsOpen,
+        tick:seconds => addDailyPlayTime(seconds),
+        hit:amount => trackLimitedGiftProgress('damage',amount),
+        kill:() => { trackBattlePassKill(); trackLimitedGiftProgress('kills',1); },
+        reward:({won,kills,time}) => {
+            const xp=(won?80:40)+Math.min(40,kills*4),coins=won?120:50;
+            accountExp(xp); trackBattlePassMatch(won); trackLimitedGiftProgress('matches',1);
+            sendRewardMail('万兽峡谷对战奖励',`本场${won?'获胜':'落败'}，奖励已送达，请领取附件。`,{coins});
+            scheduleCloudAutoSave(); return `账号经验 +${xp}；${coins} 金币已送到邮件。`;
+        },
+        exit:() => { gameState.screen='hall'; showHall(); }
+    });
+}
 document.getElementById('towerModeButton').addEventListener('click', () => chooseMode('tower'));
+document.getElementById('royaleModeButton').addEventListener('click', () => {
+    if (!window.DevourRoyale) return window.alert('试验模式资源未载入，请刷新页面后重试。');
+    gameState.screen = 'royale';
+    document.getElementById('hallModal').classList.add('hidden');
+    window.DevourRoyale.open({
+        heroes: () => Object.entries(ANIMALS).filter(([,hero]) => isHeroReleased(hero)).map(([key,h]) => ({ key, name:h.name, icon:heroIconMarkup(key,h) })),
+        ready: () => render3DReady,
+        three: () => Three,
+        createModel: (type, player) => {
+            const entity = new Character(type);
+            if (!player) entity.skin = (HERO_SKINS[type] || [])[0];
+            return build3DMesh(entity, 'enemy');
+        },
+        sound: playGameSound,
+        settings: openAudioSettings,
+        settingsOpen: () => audioSettingsOpen,
+        exit: () => { gameState.screen = 'hall'; showHall(); }
+    });
+});
 document.getElementById('rankedModeButton').addEventListener('click', () => chooseMode('ranked'));
 document.getElementById('teamModeButton').addEventListener('click', () => chooseMode('team'));
 document.getElementById('evolutionModeButton').addEventListener('click', () => chooseMode('evolution'));
@@ -6215,8 +6362,13 @@ document.addEventListener('pointerdown', event => {
     playGameSound('click');
 }, { passive:true });
 window.addEventListener('keydown', () => ensureAudioContext(), { capture:true });
-document.getElementById('soundToggleButton').addEventListener('click', toggleGameSound);
-document.getElementById('hallSoundToggleButton').addEventListener('click', toggleGameSound);
+document.getElementById('soundToggleButton').addEventListener('click', openAudioSettings);
+document.getElementById('hallSoundToggleButton').addEventListener('click', openAudioSettings);
+document.getElementById('soundEnabledSetting').addEventListener('change', toggleGameSound);
+document.getElementById('soundVolumeSetting').addEventListener('input', event => setGameVolume(event.target.value));
+document.getElementById('soundVolumeSetting').addEventListener('change', () => playGameSound('pickup'));
+document.getElementById('audioSettingsClose').addEventListener('click', closeAudioSettings);
+document.getElementById('soundPreviewButton').addEventListener('click', () => playGameSound('levelup'));
 document.getElementById('fullscreenButton').addEventListener('click', toggleFullscreen);
 document.getElementById('hallFullscreenButton').addEventListener('click', toggleFullscreen);
 document.getElementById('skinTrialExitButton').addEventListener('click', exitSkinTrialToHall);
@@ -6242,7 +6394,7 @@ document.getElementById('tutorialNext').addEventListener('click', () => {
 document.getElementById('tutorialSkip').addEventListener('click', finishTutorial);
 document.getElementById('replayTutorialButton').addEventListener('click', () => {
     localStorage.removeItem('tutorialComplete');
-    const useMobile = window.confirm('新手教程：你使用手机玩吗？\n确定：手机摇杆\n取消：电脑键盘');
+    const useMobile = isNativeApp || window.confirm('新手教程：你使用手机玩吗？\n确定：手机摇杆\n取消：电脑键盘');
     setControlMode(useMobile ? 'mobile' : 'desktop');
     startTutorialBattle();
 });
@@ -6340,6 +6492,11 @@ joystick.addEventListener('pointerup', resetJoystick);
 joystick.addEventListener('pointercancel', resetJoystick);
 
 window.addEventListener('keydown', (e) => {
+    if (audioSettingsOpen) {
+        if (e.key === 'Escape') closeAudioSettings();
+        return;
+    }
+    if (gameState.screen === 'royale' || gameState.screen === 'moba') return;
     const targetTag = e.target?.tagName;
     if (e.target?.isContentEditable || targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT') return;
     if (!document.getElementById('outsideChestModal').classList.contains('hidden') && e.code === 'Space') {
@@ -6537,6 +6694,7 @@ function gameLoop(timestamp = performance.now()) {
     const frameScale = elapsedSeconds * TARGET_FPS;
     lastFrameTime = timestamp;
 
+    if (nativeAppPaused || audioSettingsOpen) { requestAnimationFrame(gameLoop); return; }
     if (gameState.screen === 'playing') {
         if (gameState.player.hp > 0) handleInput();
         else { gameState.player.vx = 0; gameState.player.vy = 0; }
@@ -6629,21 +6787,67 @@ function gameLoop(timestamp = performance.now()) {
     requestAnimationFrame(gameLoop);
 }
 
-// 启动游戏
-window.addEventListener('load', () => {
+function pauseNativeGame() {
+    if (!isNativeApp || !['playing', 'levelup'].includes(gameState.screen)) return;
+    nativeAppPaused = true;
+    saveRankedRun();
+    saveAccount();
+    resetJoystick();
+    Object.keys(keys).forEach(key => { keys[key] = false; });
+    if (gameState.player) gameState.player.vx = gameState.player.vy = 0;
+    document.getElementById('nativePauseModal').classList.remove('hidden');
+    const status = document.getElementById('nativePauseSaveStatus');
+    status.textContent = ['ranked','tower','evolution'].includes(gameState.mode)
+        ? '本局进度已自动保存，返回大厅后可以继续挑战。'
+        : '本模式不保存对局；返回大厅会结束本局。';
+    window.DevourNative.persist().catch(() => {});
+    gameAudio.context?.suspend().catch(() => {});
+}
+function resumeNativeGame() {
+    nativeAppPaused = false;
+    lastFrameTime = null;
+    document.getElementById('nativePauseModal').classList.add('hidden');
+    if (gameAudio.enabled) ensureAudioContext();
+}
+document.getElementById('nativePauseButton').addEventListener('click', pauseNativeGame);
+document.getElementById('nativeResumeButton').addEventListener('click', resumeNativeGame);
+document.getElementById('nativeHallButton').addEventListener('click', () => {
+    if (!['ranked','tower','evolution'].includes(gameState.mode) && !window.confirm('返回大厅会结束这局游戏，确定返回吗？')) return;
+    resumeNativeGame();
+    gameState.screen = 'hall';
+    ['levelUpModal','skillInfoModal'].forEach(id => document.getElementById(id).classList.add('hidden'));
+    gameState.levelUpShown = false;
+    document.getElementById('skinTrialExitButton').hidden = true;
+    showHall();
+});
+window.addEventListener('devour:app-state', event => {
+    if (!event.detail.isActive) { pauseNativeGame(); lastFrameTime = null; }
+});
+document.addEventListener('visibilitychange', () => {
+    if (isNativeApp && document.hidden) pauseNativeGame();
+});
+
+// App 在恢复本地存档后动态加载游戏；此时页面可能已经触发了 load。
+function bootGame() {
     const container = document.getElementById('gameContainer');
     // 全屏时把所有弹窗也放进全屏容器，升级/胜负确认不会再卡在容器外。
-    ['hallModal','subPageModal','skinChoiceChestPrompt','skillInfoModal','tutorialModal','selectModal','levelUpModal','gameOverModal','saveChoiceModal','outsideChestModal','playerStats','gameStats'].forEach(id => {
+    ['hallModal','subPageModal','skinChoiceChestPrompt','skillInfoModal','tutorialModal','selectModal','levelUpModal','gameOverModal','saveChoiceModal','outsideChestModal','playerStats','gameStats','audioSettingsModal'].forEach(id => {
         const element = document.getElementById(id); if (element) container.append(element);
     });
     init();
     init3DRenderer();
     updateSoundButtons();
+    if (isNativeApp) {
+        document.getElementById('desktopModeButton').hidden = true;
+        document.getElementById('deviceModeText').textContent = 'iPhone 版：拖动左下角摇杆移动，点击右侧按钮释放技能。';
+    }
     document.getElementById('importSaveFile')?.addEventListener('change', event => {
         importGameSave(event.target.files?.[0]);
         event.target.value = '';
     });
-});
+}
+if (document.readyState === 'complete') bootGame();
+else window.addEventListener('load', bootGame, { once:true });
 setInterval(() => {
     if (gameState.screen === 'hall' && currentBattlePassSeason().id !== BATTLE_PASS_SEASON) window.location.reload();
 }, 60000);

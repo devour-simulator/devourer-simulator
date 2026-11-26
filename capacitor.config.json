@@ -1,0 +1,13 @@
+{
+  "appId": "io.github.devoursimulator.game",
+  "appName": "吞噬模拟器",
+  "webDir": "mobile-dist",
+  "backgroundColor": "#182443",
+  "ios": {
+    "contentInset": "never",
+    "scrollEnabled": false,
+    "zoomEnabled": false,
+    "allowsLinkPreview": false,
+    "preferredContentMode": "mobile"
+  }
+}

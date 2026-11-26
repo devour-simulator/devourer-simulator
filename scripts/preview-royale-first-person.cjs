@@ -1,0 +1,68 @@
+// 本地渲染烟测：使用替身模型验证镜头、场景、准星和手持武器。
+const fs=require('node:fs/promises');
+const assert=require('node:assert/strict');let browser;
+const {chromium}=require('C:/Users/lukex/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+(async()=>{
+ const html=await fs.readFile('index.html','utf8'),css=html.match(/<style>([\s\S]*?)<\/style>/)[1];
+ browser=await chromium.launch({headless:true,executablePath:'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+ const page=await browser.newPage({viewport:{width:1280,height:720}}),errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.route('http://royale.test/**',async route=>{
+  const name=new URL(route.request().url()).pathname;
+  if(name==='/')return route.fulfill({contentType:'text/html; charset=utf-8',body:`<meta charset="utf-8"><style>${css}</style><div id="gameContainer" style="width:100vw;height:100vh"></div>`});
+  const files={'/three.module.js':'node_modules/three/build/three.module.js','/three.core.js':'node_modules/three/build/three.core.js','/royale.js':'royale.js'};
+  if(!files[name])return route.abort();
+  let body=await fs.readFile(files[name],'utf8');if(name==='/royale.js')body=body.replace('window.DevourRoyale={','window.RoyaleTest=Royale;window.DevourRoyale={');
+  return route.fulfill({contentType:'application/javascript; charset=utf-8',body});
+ });
+ await page.goto('http://royale.test/');await page.addScriptTag({type:'module',content:"import * as T from '/three.module.js';window.THREE=T;"});await page.waitForFunction(()=>window.THREE);
+ await page.addScriptTag({url:'http://royale.test/royale.js'});
+ await page.evaluate(()=>{
+  const T=window.THREE;localStorage.setItem('royaleTutorialV2','1');
+  const r=new window.RoyaleTest({ready:()=>true,three:()=>T,heroes:()=>[{key:'cat',icon:'猫',name:'测试模型'}],createModel:()=>{const g=new T.Group();g.add(new T.Mesh(new T.BoxGeometry(24,30,24),new T.MeshStandardMaterial({color:0xdb9f63})));return g;},settingsOpen:()=>false,sound(){},exit(){}});
+  r.start('cat');r.phase='battle';r.time=30;r.planeTime=30;r.actors.forEach((a,i)=>{a.air='ground';a.altitude=0;a.x=3000+(i?180+i*90:0);a.y=3000+(i%3-1)*45;});
+  r.player.y=3000;r.player.angle=0;r.player.pitch=0;r.player.mode='gun';r.player.guns=[{key:'rifle',loaded:30}];r.paused=true;r.draw();window.renderTest=r;
+ });
+ await page.waitForFunction(()=>document.querySelector('.br-crosshair'));
+ assert.ok(await page.evaluate(()=>{const g=window.renderTest,T=window.THREE,b=g.blocks.find(b=>b.house),old=[b.doorOpen,b.doorTarget];let good=true;for(const fraction of [0,.5,1]){b.doorOpen=b.doorTarget=fraction;g.updateDoors(0);g.scene.updateMatrixWorld(true);const p=new T.Vector3(23.5,25,0).applyMatrix4(b.doorPivot.matrixWorld),q=g.doorLocal({x:p.x,y:p.z},b);good&&=Math.abs(q.x-23.5)<.001&&Math.abs(q.y)<.001&&g.wallAt({x:p.x,y:p.z},25);} [b.doorOpen,b.doorTarget]=old;g.updateDoors(0);return good;}),'真实门板的3D角度必须与实体碰撞一致');
+ await page.evaluate(()=>{const g=window.renderTest,T=window.THREE;cancelAnimationFrame(g.frame);const camera=new T.OrthographicCamera(-5100,5100,3300,-3300,1,20000);camera.up.set(0,0,-1);camera.position.set(4500,12000,4500);camera.lookAt(4500,0,4500);camera.updateMatrixWorld();const fog=g.scene.fog;g.scene.fog=null;g.renderer.render(g.scene,camera);g.scene.fog=fog;});
+ await fs.mkdir('test-artifacts',{recursive:true});await page.screenshot({path:'test-artifacts/royale-landscape.png'});await page.evaluate(()=>window.renderTest.draw());
+ await fs.mkdir('test-artifacts',{recursive:true});await page.screenshot({path:'test-artifacts/royale-first-person.png'});
+ await page.evaluate(()=>{const r=window.renderTest;cancelAnimationFrame(r.frame);r.paused=false;r.player.knife=true;r.player.grenade=2;r.player.smoke=2;});
+ await page.mouse.click(640,360,{button:'right'});assert.equal(await page.evaluate(()=>window.renderTest.player.scoped),true,'右键开镜');assert.equal(await page.evaluate(()=>window.renderTest.input.fire),false,'右键不能触发射击');await page.evaluate(()=>window.renderTest.draw());assert.ok(await page.evaluate(()=>window.renderTest.firstCamera.fov<60));await page.screenshot({path:'test-artifacts/royale-red-dot.png'});
+ await page.mouse.click(640,360,{button:'right'});assert.equal(await page.evaluate(()=>window.renderTest.player.scoped),false);
+ await page.evaluate(()=>{const r=window.renderTest;r.player.guns=[{key:'sniper',loaded:5}];r.draw();});await page.locator('[data-action="scope"]').click();await page.evaluate(()=>window.renderTest.draw());assert.ok(await page.evaluate(()=>window.renderTest.firstCamera.fov<25));await page.screenshot({path:'test-artifacts/royale-sniper-scope.png'});
+ const longRange=await page.evaluate(()=>{
+  const r=window.renderTest,p=r.player,T=window.THREE,target=r.actor('cat',p.x+4000,p.y),actors=r.actors;r.actors=[p,target];const blocks=r.blocks;r.blocks=[];p.angle=0;p.pitch=0;p.cooldown=0;r.bullets=[];r.draw();
+  const visible=target.model.visible,far=r.firstCamera.far,fog=r.scene.fog.far,box=new T.Box3().setFromObject(target.model),size=box.getSize(new T.Vector3());r.attack(p);
+  for(let i=0;i<10&&target.hp===250;i++)r.updateBullets(.1);
+  const result={visible,far,fog,size:[size.x,size.y,size.z],hp:target.hp};r.blocks=blocks;r.actors=actors;r.scene.remove(target.model);if(target.health)r.scene.remove(target.health.group);if(target.chute)r.scene.remove(target.chute);return result;
+ });assert.equal(longRange.visible,true,'开镜时远处模型不能被旧裁剪范围隐藏');assert.ok(longRange.far>12800&&longRange.fog>12800);assert.ok(longRange.hp<250,'浏览器中4000距离的实际狙击弹应命中');assert.ok(longRange.size.every((v,i)=>Math.abs(v-[34,38,34][i])<.001));console.log('通过：真实浏览器远距离显示、4000距离狙击命中及统一竞技体型。');
+ await page.keyboard.press('2');if(await page.evaluate(()=>window.renderTest.player.mode)!=='knife')throw new Error('2 切刀未生效');assert.ok(await page.evaluate(()=>window.renderTest.player.equipLeft>0),'切刀应触发收起再拔出的动作');
+ await page.keyboard.press('Space');assert.ok(await page.evaluate(()=>window.renderTest.player.jumpVelocity>0),'空格改为跳跃');await page.evaluate(()=>{const r=window.renderTest;r.updateLocomotion(r.player,.1);r.draw();});assert.ok(await page.evaluate(()=>window.renderTest.player.jumpHeight>0));await page.evaluate(()=>{window.renderTest.player.jumpHeight=0;window.renderTest.player.jumpVelocity=0;});
+ await page.keyboard.press('z');assert.equal(await page.evaluate(()=>window.renderTest.player.crouched),true);await page.keyboard.press('z');await page.keyboard.down('w');await page.keyboard.press('c');assert.ok(await page.evaluate(()=>window.renderTest.player.slideLeft>0),'移动时C改为滑铲');await page.keyboard.up('w');await page.evaluate(()=>{const r=window.renderTest;r.updateLocomotion(r.player,1);r.draw();});
+ await page.evaluate(()=>{const r=window.renderTest;const attack=r.attack;r.testSwings=[];r.attack=function(a,heavy=false){const ok=attack.call(this,a,heavy);if(ok&&a.player&&a.mode==='knife')this.testSwings.push(!!heavy);return ok;};r.player.cooldown=0;r.player.equipLeft=0;});await page.mouse.move(640,360);await page.mouse.down();await page.evaluate(()=>{const r=window.renderTest;for(let i=0;i<24;i++)r.update(.05);});await page.mouse.up();assert.ok(await page.evaluate(()=>window.renderTest.testSwings.length>=2&&window.renderTest.testSwings.every(h=>!h)),'按住左键只连续轻击');
+ await page.evaluate(()=>{const r=window.renderTest;r.player.cooldown=0;r.player.heavyCooldown=0;});await page.keyboard.press('h');assert.equal(await page.evaluate(()=>window.renderTest.player.swing.heavy),true);assert.equal(await page.evaluate(()=>window.renderTest.player.heavyCooldown),2.5);await page.evaluate(()=>{const r=window.renderTest;r.update(.2);r.draw();});await page.screenshot({path:'test-artifacts/royale-knife-swing.png'});await page.evaluate(()=>window.renderTest.player.cooldown=0);
+ await page.keyboard.press('3');if(await page.evaluate(()=>window.renderTest.player.mode)!=='throwable')throw new Error('3 切投掷物未生效');
+ await page.keyboard.press('3');if(await page.evaluate(()=>window.renderTest.player.throwKind)!=='smoke')throw new Error('3 切换烟雾弹未生效');
+ await page.mouse.move(640,360);await page.mouse.down();await page.evaluate(()=>{const r=window.renderTest;r.update(.05);if(r.player.smoke!==1||r.throwables.length!==1)throw new Error('投掷没有扣除库存');Object.assign(r.throwables[0],{x:r.player.x+160,y:r.player.y,fuse:.01,vx:0,vy:0,vh:0,height:4});r.updateThrowables(.02);r.draw();});await page.mouse.up();
+ await page.screenshot({path:'test-artifacts/royale-smoke.png'});
+ await page.keyboard.press('1');if(await page.evaluate(()=>window.renderTest.player.mode)!=='gun')throw new Error('1 切枪未生效');
+ // 手动移动测试角色时同步清除上一测试的楼层/室内状态，不能把旧状态误认为F传送。
+ await page.evaluate(()=>{const r=window.renderTest,b=r.blocks.find(b=>b.house);Object.assign(r.player,r.doorPoint(b),{inside:null,altitude:0,jumpHeight:0,jumpVelocity:0,fallVelocity:0});r.move(r.player,0,0,0);r.player.cooldown=0;r.smokes=[];});
+ await page.keyboard.press('f');await page.evaluate(()=>{const r=window.renderTest;if(r.player.inside)throw new Error('F不应传送入屋');const b=r.nearbyDoor(r.player);if(!b.doorTarget)throw new Error('F开门未生效');r.updateDoors(.3);r.move(r.player,0,-140,.8);if(!r.player.inside)throw new Error('开门后步行进入失败');r.player.x=r.player.inside.x;r.player.y=r.player.inside.y+30;r.player.angle=-Math.PI/2;r.draw();});
+ await page.screenshot({path:'test-artifacts/royale-room.png'});
+ await page.evaluate(()=>{const r=window.renderTest;Object.assign(r.player,r.doorPoint(r.player.inside,true));});
+ await page.evaluate(()=>{const r=window.renderTest;r.move(r.player,0,140,.8);});
+ if(await page.evaluate(()=>!!window.renderTest.player.inside))throw new Error('步行离开房屋未生效');
+ await page.evaluate(()=>{const r=window.renderTest;r.loot=[];r.player.guns=[{key:'rifle',loaded:8},{key:'pistol',loaded:5}];r.player.slot=0;r.player.mode='gun';r.player.angle=0;r.player.ammo={light:0,heavy:0,shell:0,magnum:0};const v=r.actor('cat',r.player.x+35,r.player.y);v.hp=1;v.armor=10;v.guns=[{key:'awm',loaded:0},{key:'akm',loaded:7}];v.ammo={light:0,heavy:23,shell:0,magnum:6};v.meds=2;v.grenade=1;v.smoke=1;v.knife=true;r.actors.push(v);r.damage(v,3,r.player);r.testCrate=v.deathCrate;r.draw();const renderCrate=r.renderCrate;r.renderCrate=function(){renderCrate.call(this);this.firstCrateListAt??=performance.now();};});
+ await page.screenshot({path:'test-artifacts/royale-death-crate.png'});assert.equal(await page.evaluate(()=>window.renderTest.testCrate.opened),false);assert.ok(await page.evaluate(()=>Math.abs(window.renderTest.lootMeshes.get(window.renderTest.testCrate).userData.crateLid.rotation.x)<.001));await page.keyboard.press('f');assert.ok((await page.locator('.br-dialog').textContent()).includes('战利品包'));assert.equal(await page.evaluate(()=>window.renderTest.paused),true);assert.ok(await page.evaluate(()=>window.renderTest.firstCrateListAt-window.renderTest.testCrate.openedAt<380),'物资列表立即显示，不等待开盖完成');
+ const openedStamp=await page.evaluate(()=>window.renderTest.testCrate.openedAt),frozenTime=await page.evaluate(()=>window.renderTest.time);await page.waitForTimeout(430);await page.evaluate(()=>window.renderTest.draw());assert.equal(await page.evaluate(()=>window.renderTest.time),frozenTime);assert.ok(await page.evaluate(()=>Math.abs(window.renderTest.lootMeshes.get(window.renderTest.testCrate).userData.crateLid.rotation.x+Math.PI*.62)<.001),'菜单打开时，3D盖子也应完成开启');
+ await page.locator('[data-action="resume"]').click();await page.keyboard.press('f');assert.equal(await page.evaluate(()=>window.renderTest.testCrate.openedAt),openedStamp,'关闭再打开列表不重播开盖动画');
+ await page.locator('[data-crate-item="0"]').click();assert.equal(await page.evaluate(()=>window.renderTest.player.guns[0].key),'awm');assert.equal(await page.evaluate(()=>window.renderTest.player.guns[0].loaded),0);assert.equal(await page.evaluate(()=>window.renderTest.player.ammo.magnum),0);assert.equal(await page.evaluate(()=>window.renderTest.testCrate.contents.find(l=>l.key==='rifle').weapon.loaded),8);
+ const ammoItem=await page.evaluate(()=>window.renderTest.testCrate.contents.findIndex(l=>l.key==='magnum'));await page.locator('[data-crate-item="'+ammoItem+'"]').click();assert.equal(await page.evaluate(()=>window.renderTest.player.ammo.magnum),6);
+ for(const [width,height]of [[1280,720],[844,390],[390,844]]){await page.setViewportSize({width,height});await page.evaluate(()=>{const r=window.renderTest;r.resize();r.draw();});const bad=await page.locator('.br-crate-grid button').evaluateAll(items=>items.some(el=>{const a=el.getBoundingClientRect(),b=el.closest('.br-card').getBoundingClientRect();return a.left<b.left||a.right>b.right||el.scrollWidth>el.clientWidth+1;}));assert.equal(bad,false,'战利品列表不能横向越框');await page.screenshot({path:'test-artifacts/royale-crate-'+width+'.png'});}
+ await page.locator('[data-action="resume"]').click();await page.setViewportSize({width:1280,height:720});await page.evaluate(()=>{const r=window.renderTest;r.resize();r.draw();});await page.locator('[data-action="scope"]').click();await page.evaluate(()=>window.renderTest.draw());assert.ok((await page.locator('.br-scope-overlay').textContent()).includes('6倍镜'));assert.ok(await page.evaluate(()=>window.renderTest.firstCamera.fov<16));await page.screenshot({path:'test-artifacts/royale-awm-scope.png'});
+ if(errors.length)throw new Error(errors.join('\n'));
+ console.log('通过：第一人称WebGL、右键/按钮开镜不射击、红点/狙击镜缩放、空格连续轻击/C重击、2.5秒CD、投掷物和开门步行搜房，战利品包逐项拾取/手机列表、空枪不补弹、换下武器放回包与AWM六倍镜，无页面异常。');await browser.close();
+})().catch(async e=>{console.error(e);await browser?.close();process.exitCode=1;});
